@@ -1,0 +1,50 @@
+# Fork only, not part of the PR: builds the JE-8086 without plugins and runs the tests that cover the threads.
+name: JE threads tests
+
+on:
+  push:
+    branches: [ ci/je-parallel-frames-tests ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, ubuntu-24.04-arm, macos-15, windows-2022, windows-11-arm ]
+    name: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: "recursive"
+
+    - name: Set up MSVC compiler
+      if: runner.os == 'Windows'
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+
+    - name: Setting up Ninja build system
+      uses: seanmiddleditch/gha-setup-ninja@master
+
+    - name: Configure
+      shell: bash
+      run: >
+        cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release
+        -Dgearmulator_BUILD_JUCEPLUGIN=OFF
+        -Dgearmulator_SYNTH_OSIRUS=OFF -Dgearmulator_SYNTH_OSTIRUS=OFF -Dgearmulator_SYNTH_VAVRA=OFF
+        -Dgearmulator_SYNTH_XENIA=OFF -Dgearmulator_SYNTH_NODALRED2X=OFF -Dgearmulator_SYNTH_88EMU=OFF
+        -Dgearmulator_SYNTH_SXX330=OFF -Dgearmulator_SYNTH_OL3S=OFF -Dgearmulator_SYNTH_CANDYVERB=OFF
+        -Dgearmulator_SYNTH_DIGISPACE=OFF -Dgearmulator_SYNTH_JADE=OFF -Dgearmulator_COMPONENT_DSPBRIDGE=OFF
+
+    - name: Build
+      run: cmake --build build --parallel 4 --target JE8086TestConsole jeMultiAsicTest jitCompileWorkerTest esp_whole_core_test esp_test
+
+    - name: Compiler and JIT
+      shell: bash
+      run: grep -E "CMAKE_CXX_COMPILER:|CHIPS_JIT_ASMJIT" build/CMakeCache.txt || true
+
+    - name: Test
+      working-directory: build
+      run: ctest --output-on-failure -R "jeMultiAsicTest|jitCompileWorkerTest|esp_whole_core_test|esp_test"
